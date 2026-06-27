@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23f4f1ed'/%3E%3Crect x='3' y='2' width='2' height='12' fill='%231c1c1c'/%3E%3Crect x='7' y='2' width='2' height='12' fill='%231c1c1c'/%3E%3Crect x='2' y='5' width='12' height='2' fill='%231c1c1c'/%3E%3Crect x='2' y='9' width='12' height='2' fill='%231c1c1c'/%3E%3C/svg%3E">
+    <title>Pixel Painter — ASCII Art Canvas</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="app">
+        <!-- Header -->
+        <header class="app-header">
+            <h1 class="app-title">▣ Pixel Painter</h1>
+            <p class="app-subtitle">32×32 ASCII Art Canvas</p>
+        </header>
+
+        <!-- Toolbar -->
+        <div class="toolbar" id="toolbar">
+            <!-- Color Swatches -->
+            <div class="tool-group" id="paletteGroup">
+                <div class="swatch-wrapper">
+                    <div class="swatch swatch--black active" data-tool="black" title="Black (paint dark pixel)"></div>
+                    <span class="swatch-label">Dark</span>
+                </div>
+                <div class="swatch-wrapper">
+                    <div class="swatch swatch--gray" data-tool="gray" title="Gray (paint mid-tone)"></div>
+                    <span class="swatch-label">Gray</span>
+                </div>
+                <div class="swatch-wrapper">
+                    <div class="swatch swatch--white" data-tool="white" title="White (erase)"></div>
+                    <span class="swatch-label">Erase</span>
+                </div>
+                <div class="swatch-wrapper">
+                    <div class="swatch swatch--invert" data-tool="invert" title="Invert (flip pixel)"></div>
+                    <span class="swatch-label">Invert</span>
+                </div>
+            </div>
+
+            <span class="tool-divider"></span>
+
+            <!-- Action Buttons -->
+            <button class="btn btn--export" id="btnExport" title="Download as art.txt">↓ Export ASCII</button>
+            <button class="btn btn--import" id="btnImport" title="Upload a .txt file to reconstruct">↑ Import ASCII</button>
+            <button class="btn btn--clear" id="btnClear" title="Clear entire canvas">✕ Clear</button>
+        </div>
+
+        <!-- Grid -->
+        <div class="grid-wrapper" id="gridWrapper">
+            <div class="grid" id="grid"></div>
+        </div>
+
+        <!-- Status -->
+        <div class="status-bar" id="statusBar">Select a tool &amp; draw on the grid</div>
+
+        <!-- Hidden file input for import -->
+        <input type="file" id="fileInput" accept=".txt" style="display: none;">
+    </div>
+
+    <!-- === scripts/painter.js === -->
+    <script>
+        /**
+         * painter.js — Core grid state & paint operations
+         * Stores a 32×32 matrix. Each cell: 0=empty, 1=filled(black), 2=gray
+         */
+        const Painter = (() => {
+            const SIZE = 32;
+            let gridState = []; // 2D array [row][col]
+
+            function init() {
+                gridState = [];
+                for (let r = 0; r < SIZE; r++) {
+                    gridState[r] = new Array(SIZE).fill(0);
+                }
+            }
+
+            function getCell(row, col) {
+                if (row < 0 || row >= SIZE || col < 0 || col >= SIZE) return null;
+                return gridState[row][col];
+            }
+
+            function setCell(row, col, value) {
+                if (row < 0 || row >= SIZE || col < 0 || col >= SIZE) return;
+                gridState[row][col] = Math.min(2, Math.max(0, value));
+            }
+
+            function paintCell(row, col, tool) {
+                const current = getCell(row, col);
+                if (current === null) return null; // out of bounds
+
+                let newValue = current;
+                switch (tool) {
+                    case 'black':
+                        newValue = 1;
+                        break;
+                    case 'gray':
+                        newValue = 2;
+                        break;
+                    case 'white':
+                        newValue = 0;
+                        break;
+                    case 'invert':
+                        // Toggle: 0→1, 1→0, 2→0
+                        if (current === 0) newValue = 1;
+                        else if (current === 1) newValue = 0;
+                        else if (current === 2) newValue = 0;
+                        break;
+                    default:
+                        newValue = current;
+                }
+
+                setCell(row, col, newValue);
+                return newValue;
+            }
+
+            function clearAll() {
+                for (let r = 0; r < SIZE; r++) {
+                    for (let c = 0; c < SIZE; c++) {
+                        gridState[r][c] = 0;
+                    }
+                }
+            }
+
+            function getGridState() {
+                return gridState;
+            }
+
+            function getSize() {
+                return SIZE;
+            }
+
+            // Initialize on load
+            init();
+
+            return {
+                init,
+                getCell,
+                setCell,
+                paintCell,
+                clearAll,
+                getGridState,
+                getSize,
+            };
+        })();
+    </script>
+
+    <!-- === scripts/exporter.js === -->
+    <script>
+        /**
+         * exporter.js — ASCII export/import
+         * Mapping: 0 → space, 1 → #, 2 → .
+         */
+        const Exporter = (() => {
+            const CHAR_MAP = {
+                0: ' ',
+                1: '#',
+                2: '.',
+            };
+            const REVERSE_MAP = {
+                '#': 1,
+                '.': 2,
+                ' ': 0,
+            };
+
+            function gridToAscii(gridState) {
+                const rows = gridState.length;
+                const lines = [];
+                for (let r = 0; r < rows; r++) {
+                    let line = '';
+                    for (let c = 0; c < gridState[r].length; c++) {
+                        line += CHAR_MAP[gridState[r][c]] || ' ';
+                    }
+                    lines.push(line);
+                }
+                return lines.join('\n');
+            }
+
+            function asciiToGrid(asciiString) {
+                const lines = asciiString.split('\n');
+                const size = Painter.getSize();
+                const newGrid = [];
+                for (let r = 0; r < size; r++) {
+                    newGrid[r] = new Array(size).fill(0);
+                    if (r < lines.length) {
+                        const line = lines[r];
+                        for (let c = 0; c < size; c++) {
+                            const char = c < line.length ? line[c] : ' ';
+                            newGrid[r][c] = REVERSE_MAP[char] !== undefined ? REVERSE_MAP[char] : 0;
+                        }
+                    }
+                }
+                return newGrid;
+            }
+
+            function downloadAscii(gridState, filename = 'art.txt') {
+                const ascii = gridToAscii(gridState);
+                const blob = new Blob([ascii], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                return ascii;
+            }
+
+            function readFileAsText(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => resolve(e.target.result);
+                    reader.onerror = () => reject(new Error('Failed to read file'));
+                    reader.readAsText(file);
+                });
+            }
+
+            return {
+                gridToAscii,
+                asciiToGrid,
+                downloadAscii,
+                readFileAsText,
+            };
+        })();
+    </script>
+
+    <!-- === scripts/script.js === -->
+    <script src="script.js"></script>
+</body>
+</html>
